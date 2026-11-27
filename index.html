@@ -124,6 +124,11 @@ code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px}
     <div id="cam" hidden>
       <div class="card" style="padding:0;border:0;gap:12px">
         <div class="camwrap"><video id="video" playsinline muted autoplay></video><div class="fixed"></div><div class="hline" id="hline"></div></div>
+        <div class="fields" id="camCtl" hidden>
+          <div class="field" id="lensF" hidden><label for="lens">Lens (pick Ultra Wide to zoom out)</label><select id="lens"></select></div>
+          <div class="field" id="zoomF" hidden><label for="zoom">Zoom <span id="zoomV"></span></label><input id="zoom" type="range" style="width:100%;min-height:44px;accent-color:var(--ink)"></div>
+        </div>
+        <p class="note" id="wideMsg" hidden>This phone or browser does not offer a wider lens here. Step back to fit more in the frame.</p>
         <div class="lvl">
           <div id="rollBox"><span class="k">Side tilt</span><span class="v" id="rollV">—</span><span class="d" id="rollD">&nbsp;</span></div>
           <div id="pitchBox"><span class="k">Forward / back tilt</span><span class="v" id="pitchV">—</span><span class="d" id="pitchD">&nbsp;</span></div>
@@ -424,12 +429,37 @@ function showLevel(){
   }else if(okSince){okSince=0;camMsg(CAM_HELP);}
 }
 function camMsg(t){$("camMsg").textContent=t}
-function startVideo(){
+function stopStream(){if(stream){stream.getTracks().forEach(function(t){t.stop()});stream=null;}}
+function camControls(){ // lens picker and zoom slider, when the phone offers them
+  var track=stream&&stream.getVideoTracks()[0];if(!track)return;
+  var caps=track.getCapabilities?track.getCapabilities():{},set=track.getSettings?track.getSettings():{};
+  var z=caps.zoom,hasZoom=!!(z&&typeof z.min==="number"&&z.max>z.min),zi=$("zoom");
+  $("zoomF").hidden=!hasZoom;
+  if(hasZoom){zi.min=z.min;zi.max=z.max;zi.step=z.step||0.1;zi.value=set.zoom||z.min;$("zoomV").textContent=Number(zi.value).toFixed(1)+"×";}
+  var done=function(n){$("lensF").hidden=n<2;$("camCtl").hidden=!hasZoom&&n<2;$("wideMsg").hidden=hasZoom||n>=2;};
+  if(!navigator.mediaDevices.enumerateDevices){done(0);return;}
+  navigator.mediaDevices.enumerateDevices().then(function(list){
+    var cams=list.filter(function(d){return d.kind==="videoinput"&&d.label&&!/front|user|facetime|frontal/i.test(d.label)});
+    var sel=$("lens");sel.textContent="";
+    cams.forEach(function(d){var o=document.createElement("option");o.value=d.deviceId;o.textContent=d.label;if(d.deviceId===set.deviceId)o.selected=true;sel.appendChild(o);});
+    done(cams.length);
+  }).catch(function(){done(0)});
+}
+$("zoom").addEventListener("input",function(){
+  var track=stream&&stream.getVideoTracks()[0];if(!track)return;var v=Number(this.value);
+  $("zoomV").textContent=v.toFixed(1)+"×";
+  track.applyConstraints({advanced:[{zoom:v}]}).catch(function(){});
+});
+$("lens").addEventListener("change",function(){startVideo(this.value)});
+function startVideo(deviceId){
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
     camMsg("This browser cannot open the camera here. The page must be opened over https in Safari. You can still use Load photo.");return;}
-  navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:1920},height:{ideal:1080}},audio:false})
-  .then(function(st){stream=st;video.srcObject=st;return video.play();})
-  .catch(function(){camMsg("Camera access was not allowed. Allow the camera for this site in Safari settings, or use Load photo.");});
+  stopStream();okSince=0;
+  var v={width:{ideal:1920},height:{ideal:1080}};
+  if(typeof deviceId==="string"&&deviceId)v.deviceId={exact:deviceId};else v.facingMode={ideal:"environment"};
+  navigator.mediaDevices.getUserMedia({video:v,audio:false})
+  .then(function(st){stream=st;video.srcObject=st;camControls();return video.play();})
+  .catch(function(){camMsg(deviceId?"That lens could not be opened. Pick another one.":"Camera access was not allowed. Allow the camera for this site in Safari settings, or use Load photo.");});
 }
 function openCam(){
   $("cam").hidden=false;$("stage").hidden=true;sensorUp=null;okSince=0;camMsg(CAM_HELP);showLevel();
@@ -439,12 +469,12 @@ function openCam(){
       if(r==="granted")window.addEventListener("deviceorientation",onOri);
       else camMsg("Motion access was not allowed, so the level is off. You can still capture and use a reference line.");
     }).catch(function(){camMsg("The level sensor could not be started. You can still capture and use a reference line.");})
-    .then(startVideo);
+    .then(function(){startVideo()});
   }else{ if(DO)window.addEventListener("deviceorientation",onOri); startVideo(); }
 }
 function closeCam(){
   window.removeEventListener("deviceorientation",onOri);
-  if(stream){stream.getTracks().forEach(function(t){t.stop()});stream=null;}
+  stopStream();
   video.srcObject=null;$("cam").hidden=true;$("stage").hidden=false;layout();
 }
 $("camOpen").onclick=openCam;
