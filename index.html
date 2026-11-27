@@ -156,11 +156,16 @@ code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px}
     <p class="note">Enter the values exactly as PARALIGN shows them. The correction goes against the reading to bring the roll to zero.</p>
     <label class="check"><input id="drive" type="checkbox"><span>Correct on the drive side instead of the operator side (inverts the signs).</span></label>
     <h2>Correction to apply</h2>
+    <div class="seg" role="group" aria-label="Which moves you can make" style="display:flex">
+      <button id="mvBoth" type="button" aria-pressed="true" style="flex:1;padding:10px 6px;font-size:14px">Slide + shims</button>
+      <button id="mvSlide" type="button" aria-pressed="false" style="flex:1;padding:10px 6px;font-size:14px">Slide only</button>
+      <button id="mvShim" type="button" aria-pressed="false" style="flex:1;padding:10px 6px;font-size:14px">Shims only</button>
+    </div>
     <div class="results">
       <div class="res"><span class="k"><span class="dot" style="background:#ffffff"></span>Slide along the base</span><span class="v" id="sVal"></span><span class="d" id="sDir"></span></div>
       <div class="res"><span class="k"><span class="dot" style="background:#ff7ad9"></span>Perpendicular to the base (shims)</span><span class="v" id="nVal"></span><span class="d" id="nDir"></span></div>
     </div>
-    <div class="res" style="border-left-color:var(--line)"><span class="k">If you slide only, with no shims</span><span class="v" id="soVal" style="font-size:22px"></span><span class="d" id="soDir"></span></div>
+    <div class="res" id="soBox" style="border-left-color:var(--line)" hidden><span class="k" id="soTitle">Reading left after this move</span><span class="v" id="soVal" style="font-size:22px"></span><span class="d" id="soDir"></span></div>
     <p class="note" id="soAlt"></p>
     <p class="note">The arrows on the photo show which way to move. Correction <code>C = −(H, V)</code> on the operator side, <code>+(H, V)</code> on the drive side. Then <code>slide = Cx·cos θ + Cy·sin θ</code> and <code>shims = −Cx·sin θ + Cy·cos θ</code>.</p>
   </section>
@@ -184,6 +189,7 @@ var cv=$("cv"),ctx=cv.getContext("2d"),stage=$("stage");
 var work=document.createElement("canvas");
 var lines={plane:null,ref:null};
 var mode="plane",scale=1,cssW=0,cssH=0,drag=null,manualTheta=false;
+var moveMode="both"; // both | slide | shim
 var shot=null; // {tilt,pitch} from the phone sensor at capture, or null
 var COLORS={plane:"#00e0ff",ref:"#ffd60a",slide:"#ffffff",shim:"#ff7ad9"};
 
@@ -198,12 +204,12 @@ function refTilt(ref,kind){ if(!ref)return 0; var a=lineAngle(ref);
   return kind==="plumb"?(a>0?a-90:a+90):a }
 function convert(H,V,thetaDeg){var t=thetaDeg*Math.PI/180;
   return {s:H*Math.cos(t)+V*Math.sin(t),n:-H*Math.sin(t)+V*Math.cos(t)}}
-function slideOnly(H,V,thetaDeg,driveSide){ // what PARALIGN would still read after a slide-only move
-  var k=driveSide?1:-1,t=thetaDeg*Math.PI/180,ux=Math.cos(t),uy=Math.sin(t),cx=k*H,cy=k*V;
-  function left(d){return {d:d,H:k*(cx-d*ux),V:k*(cy-d*uy)}}
-  return {best:left(cx*ux+cy*uy),
-          zeroV:Math.abs(uy)>0.05?left(cy/uy):null,
-          zeroH:Math.abs(ux)>0.05?left(cx/ux):null};
+function oneMove(H,V,thetaDeg,driveSide,axis){ // what PARALIGN would still read after moving along one axis only
+  var k=driveSide?1:-1,t=thetaDeg*Math.PI/180,ax=axis==="shim"?-Math.sin(t):Math.cos(t),ay=axis==="shim"?Math.cos(t):Math.sin(t),cx=k*H,cy=k*V;
+  function left(d){return {d:d,H:k*(cx-d*ax),V:k*(cy-d*ay)}}
+  return {best:left(cx*ax+cy*ay),
+          zeroV:Math.abs(ay)>0.05?left(cy/ay):null,
+          zeroH:Math.abs(ax)>0.05?left(cx/ax):null};
 }
 function correction(H,V,thetaDeg,driveSide){ // move that brings the reading to zero
   var k=driveSide?1:-1;return convert(k*H,k*V,thetaDeg)}
@@ -212,7 +218,8 @@ function correction(H,V,thetaDeg,driveSide){ // move that brings the reading to 
 function num(str){var x=parseFloat(String(str).replace(",",".").replace("−","-"));return isFinite(x)?x:NaN}
 function fmt(x,d){return x.toFixed(d).replace("-","−")}
 function fmtS(x,d){var r=Math.abs(x)<0.5*Math.pow(10,-d)?0:x;return (r>0?"+":"")+fmt(r,d)}
-function side(d){return fmt(Math.abs(d),2)+" mm "+(d>=0?"right":"left")}
+function side(d){return "slide "+fmt(Math.abs(d),2)+" mm "+(d>=0?"right":"left")}
+function shimWord(d){return (d>=0?"add ":"remove ")+fmt(Math.abs(d),2)+" mm of shims"}
 
 /* ---------- image ---------- */
 function demoImage(){
@@ -289,9 +296,9 @@ function drawBase(c,k,full){
     var dx=b.x-a.x,dy=b.y-a.y,L=Math.hypot(dx,dy);
     if(L*scale>60){var u={x:dx/L,y:dy/L},n={x:u.y,y:-u.x};
       var m={x:(a.x+b.x)/2*scale,y:(a.y+b.y)/2*scale};
-      if(Math.abs(cur.s)>=0.0005){var ss=cur.s>0?1:-1;
+      if(moveMode!=="shim"&&Math.abs(cur.s)>=0.0005){var ss=cur.s>0?1:-1;
         arrow(c,m,{x:u.x*ss,y:u.y*ss},74,COLORS.slide,"slide "+fmt(Math.abs(cur.s),2)+" mm");}
-      if(Math.abs(cur.n)>=0.0005){var sn=cur.n>0?1:-1;
+      if(moveMode!=="slide"&&Math.abs(cur.n)>=0.0005){var sn=cur.n>0?1:-1;
         arrow(c,m,{x:n.x*sn,y:n.y*sn},74,COLORS.shim,"shims "+fmt(Math.abs(cur.n),2)+" mm");}
     }
   }
@@ -469,17 +476,28 @@ function compute(){
   var c=current();
   if(!c){$("sVal").textContent="—";$("nVal").textContent="—";
     $("sDir").textContent="Draw the base line and enter H and V.";$("nDir").textContent="";
-    $("soVal").textContent="—";$("soDir").textContent="";$("soAlt").textContent="";return;}
-  show($("sVal"),$("sDir"),c.s,"Toward the right in the photo","Toward the left in the photo");
-  show($("nVal"),$("nDir"),c.n,"Away from the base: add shims","Toward the base: remove shims");
-  var so=slideOnly(c.H,c.V,c.theta,c.drive),b=so.best;
+    $("soBox").hidden=true;$("soAlt").textContent="";return;}
+  if(moveMode==="shim"){$("sVal").textContent="—";$("sDir").textContent="Not used";}
+  else show($("sVal"),$("sDir"),c.s,"Toward the right in the photo","Toward the left in the photo");
+  if(moveMode==="slide"){$("nVal").textContent="—";$("nDir").textContent="Not used";}
+  else show($("nVal"),$("nDir"),c.n,"Away from the base: add shims","Toward the base: remove shims");
+  if(moveMode==="both"){$("soBox").hidden=true;$("soAlt").textContent="With both moves the reading goes to H 0, V 0.";return;}
+  var om=oneMove(c.H,c.V,c.theta,c.drive,moveMode),b=om.best,word=moveMode==="shim"?shimWord:side;
+  $("soBox").hidden=false;
+  $("soTitle").textContent=moveMode==="shim"?"Reading left with shims only, no slide":"Reading left with slide only, no shims";
   $("soVal").innerHTML="H "+fmtS(b.H,2)+" &nbsp; V "+fmtS(b.V,2)+" <small>mm</small>";
-  $("soDir").textContent="Reading PARALIGN should still show after the slide above. Total left: "+fmt(Math.hypot(b.H,b.V),2)+" mm.";
+  $("soDir").textContent="What PARALIGN should still show after the move above. Total left: "+fmt(Math.hypot(b.H,b.V),2)+" mm.";
   var alt=[];
-  if(so.zeroV)alt.push("to zero the vertical, slide "+side(so.zeroV.d)+" (leaves H "+fmtS(so.zeroV.H,2)+")");
-  if(so.zeroH)alt.push("to zero the horizontal, slide "+side(so.zeroH.d)+" (leaves V "+fmtS(so.zeroH.V,2)+")");
-  $("soAlt").textContent=alt.length?"Other slide-only choices: "+alt.join("; ")+".":"";
+  if(om.zeroV)alt.push("to zero the vertical, "+word(om.zeroV.d)+" (leaves H "+fmtS(om.zeroV.H,2)+")");
+  if(om.zeroH)alt.push("to zero the horizontal, "+word(om.zeroH.d)+" (leaves V "+fmtS(om.zeroH.V,2)+")");
+  $("soAlt").textContent=alt.length?"Other choices with this move alone: "+alt.join("; ")+".":"";
 }
+function setMove(m){moveMode=m;
+  $("mvBoth").setAttribute("aria-pressed",m==="both");$("mvSlide").setAttribute("aria-pressed",m==="slide");$("mvShim").setAttribute("aria-pressed",m==="shim");
+  compute();draw();}
+$("mvBoth").onclick=function(){setMove("both")};
+$("mvSlide").onclick=function(){setMove("slide")};
+$("mvShim").onclick=function(){setMove("shim")};
 
 /* ---------- saving ---------- */
 var KEY="bearing-angle.measurements",saved=[];
