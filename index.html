@@ -64,7 +64,8 @@ button:focus-visible,.filebtn:focus-within,input:focus-visible,select:focus-visi
 .seg button{border:0;border-radius:0;min-height:42px}
 .seg button[aria-pressed="true"]{background:var(--ink);color:var(--surface)}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;border:1px solid rgba(0,0,0,.5)}
-.stage{background:#0d0d0d;border-radius:2px;display:flex;justify-content:center;overflow:hidden}
+.stage{position:relative;background:#0d0d0d;border-radius:2px;display:flex;justify-content:center;overflow:hidden;padding-right:48px}
+.stage::after{content:"\21C5";position:absolute;right:0;top:0;bottom:0;width:48px;display:flex;align-items:center;justify-content:center;font-size:22px;color:rgba(255,255,255,.7);background:#262626;border-left:1px solid #3a3a37}
 canvas{display:block;touch-action:none;max-width:100%}
 select,input[type=text]{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:3px;padding:10px;min-height:44px}
 .reading{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;justify-content:space-between}
@@ -141,6 +142,7 @@ code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px}
     </div>
     <div class="stage" id="stage"><canvas id="cv" aria-label="Photo with the drawn lines and correction arrows"></canvas></div>
     <p class="note" id="hint"></p>
+    <p class="note">To scroll the page, drag on the grey strip at the right of the photo or anywhere outside it.</p>
     <div class="reading">
       <div>
         <h2>Base angle</h2>
@@ -272,8 +274,9 @@ function loadFile(f){
   im.src=url;
 }
 function layout(){
-  var avail=stage.clientWidth||320;
-  scale=Math.min(avail/work.width,640/work.height);
+  var avail=Math.max(120,(stage.clientWidth||320)-48); // 48 px strip on the right stays free for scrolling
+  var maxH=Math.max(260,Math.min(640,Math.round((window.innerHeight||800)*0.6)));
+  scale=Math.min(avail/work.width,maxH/work.height);
   cssW=Math.round(work.width*scale);cssH=Math.round(work.height*scale);
   var dpr=window.devicePixelRatio||1;
   cv.style.width=cssW+"px";cv.style.height=cssH+"px";
