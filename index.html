@@ -161,6 +161,12 @@ code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px}
       <button id="mvSlide" type="button" aria-pressed="false" style="flex:1;padding:10px 6px;font-size:14px">Slide only</button>
       <button id="mvShim" type="button" aria-pressed="false" style="flex:1;padding:10px 6px;font-size:14px">Shims only</button>
     </div>
+    <div id="optRow" hidden>
+      <div class="seg" role="group" aria-label="What to optimize with a single move" style="display:flex">
+        <button id="opTotal" type="button" aria-pressed="true" style="flex:1;padding:10px 6px;font-size:14px">Smallest total</button>
+        <button id="opEven" type="button" aria-pressed="false" style="flex:1;padding:10px 6px;font-size:14px">Most balanced</button>
+      </div>
+    </div>
     <div class="results">
       <div class="res"><span class="k"><span class="dot" style="background:#ffffff"></span>Slide along the base</span><span class="v" id="sVal"></span><span class="d" id="sDir"></span></div>
       <div class="res"><span class="k"><span class="dot" style="background:#ff7ad9"></span>Perpendicular to the base (shims)</span><span class="v" id="nVal"></span><span class="d" id="nDir"></span></div>
@@ -190,6 +196,7 @@ var work=document.createElement("canvas");
 var lines={plane:null,ref:null};
 var mode="plane",scale=1,cssW=0,cssH=0,drag=null,manualTheta=false;
 var moveMode="both"; // both | slide | shim
+var optMode="total"; // total | even, used for single moves
 var shot=null; // {tilt,pitch} from the phone sensor at capture, or null
 var COLORS={plane:"#00e0ff",ref:"#ffd60a",slide:"#ffffff",shim:"#ff7ad9"};
 
@@ -296,15 +303,15 @@ function drawBase(c,k,full){
       c.beginPath();c.arc(e.x,e.y,9,0,Math.PI*2);c.fillStyle="rgba(0,0,0,.35)";c.fill();
       c.lineWidth=2;c.strokeStyle=COLORS[key];c.stroke();});}
   });
-  var l=lines.plane,cur=current();
+  var l=lines.plane,cur=current();if(cur){var pl0=plan(cur);cur={s:pl0.s,n:pl0.n};}
   if(l&&cur&&full&&!drag){ // correction arrows
     var a=l.a,b=l.b;if(b.x<a.x){var t=a;a=b;b=t}
     var dx=b.x-a.x,dy=b.y-a.y,L=Math.hypot(dx,dy);
     if(L*scale>60){var u={x:dx/L,y:dy/L},n={x:u.y,y:-u.x};
       var m={x:(a.x+b.x)/2*scale,y:(a.y+b.y)/2*scale};
-      if(moveMode!=="shim"&&Math.abs(cur.s)>=0.0005){var ss=cur.s>0?1:-1;
+      if(Math.abs(cur.s)>=0.0005){var ss=cur.s>0?1:-1;
         arrow(c,m,{x:u.x*ss,y:u.y*ss},74,COLORS.slide,"slide "+fmt(Math.abs(cur.s),2)+" mm");}
-      if(moveMode!=="slide"&&Math.abs(cur.n)>=0.0005){var sn=cur.n>0?1:-1;
+      if(Math.abs(cur.n)>=0.0005){var sn=cur.n>0?1:-1;
         arrow(c,m,{x:n.x*sn,y:n.y*sn},74,COLORS.shim,"shims "+fmt(Math.abs(cur.n),2)+" mm");}
     }
   }
@@ -478,27 +485,40 @@ function show(valEl,dirEl,x,pos,neg){
   valEl.innerHTML=fmt(Math.abs(x),2)+" <small>mm</small>";
   dirEl.textContent=Math.abs(x)<0.0005?"No move needed":(x>0?pos:neg);
 }
+function plan(c){ // the move actually proposed, given the two switches
+  if(moveMode==="both")return {s:c.s,n:c.n,om:null,sel:null};
+  var om=oneMove(c.H,c.V,c.theta,c.drive,moveMode),sel=(optMode==="even"&&om.even)?om.even:om.best;
+  return {s:moveMode==="slide"?sel.d:0,n:moveMode==="shim"?sel.d:0,om:om,sel:sel};
+}
 function compute(){
   var c=current();
   if(!c){$("sVal").textContent="—";$("nVal").textContent="—";
     $("sDir").textContent="Draw the base line and enter H and V.";$("nDir").textContent="";
     $("soBox").hidden=true;$("soAlt").textContent="";return;}
+  var pl=plan(c);$("optRow").hidden=moveMode==="both";
   if(moveMode==="shim"){$("sVal").textContent="—";$("sDir").textContent="Not used";}
-  else show($("sVal"),$("sDir"),c.s,"Toward the right in the photo","Toward the left in the photo");
+  else show($("sVal"),$("sDir"),pl.s,"Toward the right in the photo","Toward the left in the photo");
   if(moveMode==="slide"){$("nVal").textContent="—";$("nDir").textContent="Not used";}
-  else show($("nVal"),$("nDir"),c.n,"Away from the base: add shims","Toward the base: remove shims");
+  else show($("nVal"),$("nDir"),pl.n,"Away from the base: add shims","Toward the base: remove shims");
   if(moveMode==="both"){$("soBox").hidden=true;$("soAlt").textContent="With both moves the reading goes to H 0, V 0.";return;}
-  var om=oneMove(c.H,c.V,c.theta,c.drive,moveMode),b=om.best,word=moveMode==="shim"?shimWord:side;
+  var om=pl.om,b=pl.sel,word=moveMode==="shim"?shimWord:side,even=optMode==="even";
   $("soBox").hidden=false;
   $("soTitle").textContent=moveMode==="shim"?"Reading left with shims only, no slide":"Reading left with slide only, no shims";
   $("soVal").innerHTML="H "+fmtS(b.H,2)+" &nbsp; V "+fmtS(b.V,2)+" <small>mm</small>";
-  $("soDir").textContent="What PARALIGN should still show after the move above. This is the optimum for total error: no other amount of this move leaves less than "+fmt(Math.hypot(b.H,b.V),2)+" mm in total.";
-  var alt=[];
-  if(om.even&&Math.abs(om.even.d-b.d)>=0.005)alt.push("to make the larger of the two readings as small as possible, "+word(om.even.d)+" (leaves H "+fmtS(om.even.H,2)+", V "+fmtS(om.even.V,2)+")");
+  $("soDir").textContent="What PARALIGN should still show after the move above. Total left: "+fmt(Math.hypot(b.H,b.V),2)+" mm. "+(even
+    ?"Most balanced: no other amount of this move leaves a smaller worst reading."
+    :"Smallest total: no other amount of this move leaves less in total.");
+  var alt=[],other=even?om.best:om.even;
+  if(other&&Math.abs(other.d-b.d)>=0.005)alt.push((even?"for the smallest total, ":"for the most balanced result, ")+word(other.d)+" (leaves H "+fmtS(other.H,2)+", V "+fmtS(other.V,2)+")");
   if(om.zeroV)alt.push("to zero the vertical, "+word(om.zeroV.d)+" (leaves H "+fmtS(om.zeroV.H,2)+")");
   if(om.zeroH)alt.push("to zero the horizontal, "+word(om.zeroH.d)+" (leaves V "+fmtS(om.zeroH.V,2)+")");
   $("soAlt").textContent=alt.length?"Other choices with this move alone: "+alt.join("; ")+".":"";
 }
+function setOpt(o){optMode=o;
+  $("opTotal").setAttribute("aria-pressed",o==="total");$("opEven").setAttribute("aria-pressed",o==="even");
+  compute();draw();}
+$("opTotal").onclick=function(){setOpt("total")};
+$("opEven").onclick=function(){setOpt("even")};
 function setMove(m){moveMode=m;
   $("mvBoth").setAttribute("aria-pressed",m==="both");$("mvSlide").setAttribute("aria-pressed",m==="slide");$("mvShim").setAttribute("aria-pressed",m==="shim");
   compute();draw();}
