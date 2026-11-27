@@ -207,7 +207,13 @@ function convert(H,V,thetaDeg){var t=thetaDeg*Math.PI/180;
 function oneMove(H,V,thetaDeg,driveSide,axis){ // what PARALIGN would still read after moving along one axis only
   var k=driveSide?1:-1,t=thetaDeg*Math.PI/180,ax=axis==="shim"?-Math.sin(t):Math.cos(t),ay=axis==="shim"?Math.cos(t):Math.sin(t),cx=k*H,cy=k*V;
   function left(d){return {d:d,H:k*(cx-d*ax),V:k*(cy-d*ay)}}
-  return {best:left(cx*ax+cy*ay),
+  var cand=[],even=null; // move that makes the larger of |H| and |V| as small as possible
+  if(Math.abs(ax)>1e-9)cand.push(cx/ax);
+  if(Math.abs(ay)>1e-9)cand.push(cy/ay);
+  if(Math.abs(ax-ay)>1e-9)cand.push((cx-cy)/(ax-ay));
+  if(Math.abs(ax+ay)>1e-9)cand.push((cx+cy)/(ax+ay));
+  cand.forEach(function(d){var r=left(d);r.worst=Math.max(Math.abs(r.H),Math.abs(r.V));if(!even||r.worst<even.worst)even=r;});
+  return {even:even,best:left(cx*ax+cy*ay),
           zeroV:Math.abs(ay)>0.05?left(cy/ay):null,
           zeroH:Math.abs(ax)>0.05?left(cx/ax):null};
 }
@@ -486,8 +492,9 @@ function compute(){
   $("soBox").hidden=false;
   $("soTitle").textContent=moveMode==="shim"?"Reading left with shims only, no slide":"Reading left with slide only, no shims";
   $("soVal").innerHTML="H "+fmtS(b.H,2)+" &nbsp; V "+fmtS(b.V,2)+" <small>mm</small>";
-  $("soDir").textContent="What PARALIGN should still show after the move above. Total left: "+fmt(Math.hypot(b.H,b.V),2)+" mm.";
+  $("soDir").textContent="What PARALIGN should still show after the move above. This is the optimum for total error: no other amount of this move leaves less than "+fmt(Math.hypot(b.H,b.V),2)+" mm in total.";
   var alt=[];
+  if(om.even&&Math.abs(om.even.d-b.d)>=0.005)alt.push("to make the larger of the two readings as small as possible, "+word(om.even.d)+" (leaves H "+fmtS(om.even.H,2)+", V "+fmtS(om.even.V,2)+")");
   if(om.zeroV)alt.push("to zero the vertical, "+word(om.zeroV.d)+" (leaves H "+fmtS(om.zeroV.H,2)+")");
   if(om.zeroH)alt.push("to zero the horizontal, "+word(om.zeroH.d)+" (leaves V "+fmtS(om.zeroH.V,2)+")");
   $("soAlt").textContent=alt.length?"Other choices with this move alone: "+alt.join("; ")+".":"";
