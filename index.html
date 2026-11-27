@@ -128,6 +128,7 @@ code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px}
           <div class="field" id="lensF" hidden><label for="lens">Lens (pick Ultra Wide to zoom out)</label><select id="lens"></select></div>
           <div class="field" id="zoomF" hidden><label for="zoom">Zoom <span id="zoomV"></span></label><input id="zoom" type="range" style="width:100%;min-height:44px;accent-color:var(--ink)"></div>
         </div>
+        <p class="warn" id="wideWarn" hidden>Ultra-wide view: straight lines bend near the edges of the frame. Keep the base near the centre of the picture, and check one measurement against the normal lens before relying on it.</p>
         <p class="note" id="wideMsg" hidden>This phone or browser does not offer a wider lens here. Step back to fit more in the frame.</p>
         <div class="lvl">
           <div id="rollBox"><span class="k">Side tilt</span><span class="v" id="rollV">—</span><span class="d" id="rollD">&nbsp;</span></div>
@@ -147,6 +148,7 @@ code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px}
       </div>
       <p class="note" id="refStatus" style="max-width:330px"></p>
     </div>
+    <p class="warn" id="shotWarn" hidden>Taken with the ultra-wide view. Lines near the edges of the frame are bent, so the angle is less reliable there. Keep the base near the centre, or retake with the normal lens.</p>
     <p class="warn" id="demoTag">Example image. Load your photo to measure.</p>
   </section>
 
@@ -263,7 +265,7 @@ function loadFile(f){
     work.width=Math.round(im.naturalWidth*k);work.height=Math.round(im.naturalHeight*k);
     work.getContext("2d").drawImage(im,0,0,work.width,work.height);
     URL.revokeObjectURL(url);
-    lines.plane=null;lines.ref=null;manualTheta=false;shot=null;$("theta").value="";
+    lines.plane=null;lines.ref=null;manualTheta=false;shot=null;$("shotWarn").hidden=true;$("theta").value="";
     $("demoTag").hidden=true;layout();update();
   };
   im.onerror=function(){$("hint").textContent="That image could not be opened. Try a JPG or PNG photo."};
@@ -429,6 +431,12 @@ function showLevel(){
   }else if(okSince){okSince=0;camMsg(CAM_HELP);}
 }
 function camMsg(t){$("camMsg").textContent=t}
+function wideOn(){ // true when the ultra-wide lens or a zoom below 1x is in use
+  var sel=$("lens"),o=sel.options[sel.selectedIndex];
+  if(!$("lensF").hidden&&o&&/ultra/i.test(o.textContent))return true;
+  return !$("zoomF").hidden&&Number($("zoom").value)<0.99;
+}
+function wideCheck(){$("wideWarn").hidden=!wideOn()}
 function stopStream(){if(stream){stream.getTracks().forEach(function(t){t.stop()});stream=null;}}
 function camControls(){ // lens picker and zoom slider, when the phone offers them
   var track=stream&&stream.getVideoTracks()[0];if(!track)return;
@@ -436,7 +444,7 @@ function camControls(){ // lens picker and zoom slider, when the phone offers th
   var z=caps.zoom,hasZoom=!!(z&&typeof z.min==="number"&&z.max>z.min),zi=$("zoom");
   $("zoomF").hidden=!hasZoom;
   if(hasZoom){zi.min=z.min;zi.max=z.max;zi.step=z.step||0.1;zi.value=set.zoom||z.min;$("zoomV").textContent=Number(zi.value).toFixed(1)+"×";}
-  var done=function(n){$("lensF").hidden=n<2;$("camCtl").hidden=!hasZoom&&n<2;$("wideMsg").hidden=hasZoom||n>=2;};
+  var done=function(n){$("lensF").hidden=n<2;$("camCtl").hidden=!hasZoom&&n<2;$("wideMsg").hidden=hasZoom||n>=2;wideCheck();};
   if(!navigator.mediaDevices.enumerateDevices){done(0);return;}
   navigator.mediaDevices.enumerateDevices().then(function(list){
     var cams=list.filter(function(d){return d.kind==="videoinput"&&d.label&&!/front|user|facetime|frontal/i.test(d.label)});
@@ -448,6 +456,7 @@ function camControls(){ // lens picker and zoom slider, when the phone offers th
 $("zoom").addEventListener("input",function(){
   var track=stream&&stream.getVideoTracks()[0];if(!track)return;var v=Number(this.value);
   $("zoomV").textContent=v.toFixed(1)+"×";
+  wideCheck();
   track.applyConstraints({advanced:[{zoom:v}]}).catch(function(){});
 });
 $("lens").addEventListener("change",function(){startVideo(this.value)});
@@ -484,7 +493,7 @@ function capture(){
   var k=Math.min(1,2400/Math.max(video.videoWidth,video.videoHeight));
   work.width=Math.round(video.videoWidth*k);work.height=Math.round(video.videoHeight*k);
   work.getContext("2d").drawImage(video,0,0,work.width,work.height);
-  shot=sensorUp?levelFromUp(sensorUp,screenDeg()):null;
+  shot=sensorUp?levelFromUp(sensorUp,screenDeg()):null;$("shotWarn").hidden=!wideOn();
   lines.plane=null;lines.ref=null;manualTheta=false;$("theta").value="";$("demoTag").hidden=true;
   okSince=0;closeCam();update();
 }
